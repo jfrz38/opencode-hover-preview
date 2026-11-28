@@ -1,3 +1,4 @@
+/** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
 import { parseOptions } from "./options.js"
 import { PreviewOverlay } from "./infrastructure/ui/preview-overlay.js"
