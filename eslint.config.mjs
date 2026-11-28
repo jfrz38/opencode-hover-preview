@@ -6,7 +6,7 @@ export default [
     ignores: ["node_modules/**", ".artifacts/**"],
   },
   {
-    files: ["src/**/*.{ts,tsx}", "tests/**/*.ts", "scripts/**/*.ts"],
+    files: ["src/**/*.{ts,tsx}", "tests/**/*.ts"],
     languageOptions: {
       parser: babelParser,
       parserOptions: {

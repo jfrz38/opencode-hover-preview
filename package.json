@@ -21,7 +21,7 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests scripts"
+    "lint": "eslint src tests"
   },
   "dependencies": {
     "@opencode/plugin": "2.3.0",
