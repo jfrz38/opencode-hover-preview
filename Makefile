@@ -31,6 +31,7 @@ package: ## create the npm package in PACKAGE_DIRECTORY
 	rm -rf "$(PACKAGE_DIRECTORY)"
 	mkdir -p "$(PACKAGE_DIRECTORY)"
 	$(BUN) pm pack --destination "$(PACKAGE_DIRECTORY)"
+	$(BUN) run scripts/verify-package.ts "$(PACKAGE_DIRECTORY)"/*.tgz
 	cd "$(PACKAGE_DIRECTORY)" && sha256sum *.tgz > package.sha256
 
 check: lint build test ## run all project checks

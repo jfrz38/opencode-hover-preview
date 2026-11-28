@@ -1,3 +1,4 @@
+/** @jsxImportSource @opentui/solid */
 import { usePlugin } from "@opencode/plugin/tui"
 import { generateSyntax } from "@opencode/theme/tui"
 import type { MouseEvent, NativeImage, Renderable } from "@opentui/core"
