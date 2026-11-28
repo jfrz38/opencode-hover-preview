@@ -1,3 +1,4 @@
+/** @jsxImportSource @opentui/solid */
 import type { NativeImage, SyntaxStyle } from "@opentui/core"
 import { For, Show } from "solid-js"
 import type { PreviewOutcome } from "../../core/preview-content.js"
