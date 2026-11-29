@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing GitHub release tag to publish (for example, v0.1.0)
-        required: true
+        description: Existing release tag; leave empty or use "latest" for the latest stable release
+        required: false
+        default: latest
         type: string
 
 permissions: {}
@@ -16,6 +17,8 @@ concurrency:
 
 jobs:
   verify-release:
+    outputs:
+      release-tag: ${{ steps.release.outputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -23,22 +26,38 @@ jobs:
     steps:
       - name: Verify workflow runs from main
         run: test "$GITHUB_REF" = "refs/heads/main"
+      - name: Resolve release tag
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$REQUESTED_TAG" ] || [ "$REQUESTED_TAG" = "latest" ]; then
+            release_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          else
+            release_tag="$(gh release view "$REQUESTED_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --json tagName \
+              --jq '.tagName')"
+          fi
+          test -n "$release_tag"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify release tag is on main
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           git fetch origin main --tags
           git rev-parse "$RELEASE_TAG^{commit}"
           git merge-base --is-ancestor "$RELEASE_TAG^{commit}" origin/main
       - name: Verify release tag matches package version
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           version="$(node -p "require('./package.json').version")"
           test "$RELEASE_TAG" = "v$version"
@@ -54,7 +73,7 @@ jobs:
       - name: Download package from GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           mkdir -p "$RUNNER_TEMP/npm-package"
           gh release download "$RELEASE_TAG" \
@@ -66,7 +85,7 @@ jobs:
       - name: Upload verified package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: npm-package-${{ inputs.tag }}
+          name: npm-package-${{ steps.release.outputs.tag }}
           path: ${{ runner.temp }}/npm-package/*
           if-no-files-found: error
           retention-days: 1
@@ -83,7 +102,7 @@ jobs:
       - name: Download verified package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: npm-package-${{ inputs.tag }}
+          name: npm-package-${{ needs.verify-release.outputs.release-tag }}
           path: ${{ runner.temp }}/npm-package
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
