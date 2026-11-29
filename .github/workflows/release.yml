@@ -3,6 +3,8 @@ name: Create Release
 on:
   push:
     branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,8 +16,7 @@ concurrency:
 jobs:
   verify-package:
     outputs:
-      version-changed: ${{ steps.version-change.outputs.changed }}
-      version-higher: ${{ steps.version-change.outputs.is-higher }}
+      release-needed: ${{ steps.release-decision.outputs.needed }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,28 +25,64 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify release branch
+        run: test "$GITHUB_REF" = "refs/heads/main"
+      - name: Resolve release state
+        id: release-state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            release_exists=true
+          else
+            release_exists=false
+          fi
+          echo "latest-tag=$latest_tag" >> "$GITHUB_OUTPUT"
+          echo "release-exists=$release_exists" >> "$GITHUB_OUTPUT"
       - name: Set up Bun
+        if: steps.release-state.outputs.release-exists != 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
       - name: Install dependencies
+        if: steps.release-state.outputs.release-exists != 'true'
         run: make install-frozen
       - name: Run project checks
+        if: steps.release-state.outputs.release-exists != 'true'
         run: make check
-      - name: Verify the version changed
+      - name: Compare with the latest release
         id: version-change
+        if: steps.release-state.outputs.release-exists != 'true' && steps.release-state.outputs.latest-tag != ''
         uses: jfrz38/check-version-change@12828e3736f108329fe0ea7a8800966b4b2730af # v1.6.0
         with:
           file-path: package.json
           compare-source: git-ref
-          compare-ref: HEAD^
+          compare-ref: ${{ steps.release-state.outputs.latest-tag }}
+      - name: Decide whether to create a release
+        id: release-decision
+        env:
+          RELEASE_EXISTS: ${{ steps.release-state.outputs.release-exists }}
+          LATEST_TAG: ${{ steps.release-state.outputs.latest-tag }}
+          VERSION_CHANGED: ${{ steps.version-change.outputs.changed }}
+          VERSION_HIGHER: ${{ steps.version-change.outputs.is-higher }}
+        run: |
+          needed=false
+          if [ "$RELEASE_EXISTS" != "true" ]; then
+            if [ -z "$LATEST_TAG" ] || { [ "$VERSION_CHANGED" = "true" ] && [ "$VERSION_HIGHER" = "true" ]; }; then
+              needed=true
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
       - name: Package release candidate
-        if: steps.version-change.outputs.changed == 'true' && steps.version-change.outputs.is-higher == 'true'
+        if: steps.release-decision.outputs.needed == 'true'
         env:
           PACKAGE_DIRECTORY: ${{ runner.temp }}/npm-package
         run: make package
       - name: Upload verified package
-        if: steps.version-change.outputs.changed == 'true' && steps.version-change.outputs.is-higher == 'true'
+        if: steps.release-decision.outputs.needed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package-${{ github.sha }}
@@ -57,8 +94,7 @@ jobs:
     needs: verify-package
     if: >-
       needs.verify-package.result == 'success' &&
-      needs.verify-package.outputs.version-changed == 'true' &&
-      needs.verify-package.outputs.version-higher == 'true'
+      needs.verify-package.outputs.release-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -86,12 +122,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          tag_commit="$(git ls-remote origin "refs/tags/${TAG}^{}" | awk '{print $1}')"
+          tag_commit="$(git rev-list -n 1 "$TAG" 2>/dev/null || true)"
           if [ -n "$tag_commit" ]; then
             test "$tag_commit" = "$GITHUB_SHA"
-          else
-            git tag "$TAG"
-            git push origin "$TAG"
           fi
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" "$RUNNER_TEMP"/npm-package/* \
